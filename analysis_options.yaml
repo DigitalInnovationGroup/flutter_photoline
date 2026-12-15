@@ -32,7 +32,6 @@ linter:
     always_specify_types: false # https://dart-lang.github.io/linter/lints/always_specify_types.html
     #
     avoid_final_parameters: false # https://dart-lang.github.io/linter/lints/avoid_final_parameters.html
-    prefer_final_parameters: false # https://dart-lang.github.io/linter/lints/prefer_final_parameters.html
     parameter_assignments: false # https://dart-lang.github.io/linter/lints/parameter_assignments.html
     #
     avoid_bool_literals_in_conditional_expressions: false # https://dart.dev/tools/linter-rules/avoid_bool_literals_in_conditional_expressions

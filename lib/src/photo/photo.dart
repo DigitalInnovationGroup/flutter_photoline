@@ -2,14 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photoline/src/mixin/state/rebuild.dart';
 import 'package:photoline/src/photoline/loader.dart';
 
-part 'render.dart';
-
 part 'paint.dart';
+part 'render.dart';
 
 class PhotolinePhoto extends StatefulWidget {
   const PhotolinePhoto({

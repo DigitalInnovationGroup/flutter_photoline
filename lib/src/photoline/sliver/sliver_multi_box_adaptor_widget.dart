@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photoline/src/photoline/controller.dart';
 import 'package:photoline/src/photoline/photoline.dart';
 import 'package:photoline/src/photoline/sliver/render_sliver_multi_box_adaptor.dart';

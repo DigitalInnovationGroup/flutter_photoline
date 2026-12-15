@@ -3,9 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-
+import 'package:material_ui/material_ui.dart';
 import 'package:photoline/src/viewport/offset.dart';
 
 class PhotolineRenderViewport<ParentDataClass extends ContainerParentDataMixin<RenderSliver>> extends RenderBox with ContainerRenderObjectMixin<RenderSliver, ParentDataClass> {

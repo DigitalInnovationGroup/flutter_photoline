@@ -13,6 +13,7 @@ dependencies:
   flutter_svg: ^2.6.0
   http: ^1.7.0
   image_picker: ^1.2.4
+  material_ui: ^1.14.0
   photoline:
     path: ../
 
