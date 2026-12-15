@@ -10,3 +10,6 @@ pubspec.lock
 build/
 /.dart_tool/
 /example/.dart_tool/
+
+# macOS
+.DS_Store
