@@ -39,28 +39,21 @@ class _ItemState extends State<_Item> with TickerProviderStateMixin {
           unawaited(_a.reverse());
         }
       },
-      child: Listener(
-        onPointerSignal: (event) {
-          if (event is PointerScrollEvent) {
-            context.findAncestorStateOfType<ScrollableExState>()?.isPointerPrevent = true;
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 20),
-          child: Stack(
-            children: [
-              const Placeholder(),
-              if (kProfileMode)
-                Positioned.fill(
-                    child: NotificationListener<ScrollNotification>(
-                  onNotification: (notification) => true,
-                  child: SingleChildScrollView(
-                    controller: _controller,
-                    child: const Text(_t),
-                  ),
-                ))
-            ],
-          ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 20),
+        child: Stack(
+          children: [
+            const Placeholder(),
+            if (kProfileMode)
+              Positioned.fill(
+                  child: NotificationListener<ScrollNotification>(
+                onNotification: (notification) => true,
+                child: SingleChildScrollView(
+                  controller: _controller,
+                  child: const Text(_t),
+                ),
+              ))
+          ],
         ),
       ),
     );

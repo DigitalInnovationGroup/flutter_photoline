@@ -100,14 +100,87 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     unawaited(
       animateTo(
         pixels - delta,
+        // The same as the opening of the photoline.
         duration: const Duration(milliseconds: 600),
-        curve: Curves.easeIn,
+        curve: Curves.easeInOut,
       ),
     );
   }
 
+  // === Anchor
+  //
+  // Item extents animate while the list stands or moves, and any change above
+  // makes an absolute offset point at another place. So the position is held as
+  // an item and the distance from its top, and [pixels] follow the item.
+
+  int? _anchor;
+  double _anchorOffset = 0;
+  double _anchorExtent = 0;
+
+  /// How far the items moved since the current activity began.
+  double _anchorShift = 0;
+
+  /// These activities set absolute pixels computed when they began.
+  bool get _activityIsAbsolute => activity is BallisticScrollActivity || activity is DrivenScrollActivity;
+
+  /// The item under [target], or the last one above it.
+  void _anchorTo(double target) {
+    _anchor = null;
+    if (!photolineCanSnap) return;
+    final dim = _snapDimensions;
+    double so = 0;
+    for (var i = 0; i >= 0; i++) {
+      final h = controller.snapBuilder!(i, dim);
+      // Simulations stop within a pixel of their end.
+      if (h == null || (i > 0 && so > target + 1)) break;
+      _anchor = i;
+      _anchorOffset = so;
+      _anchorExtent = h;
+      so += h;
+    }
+  }
+
+  /// Moves [pixels] along with the anchor if the items changed.
+  void _anchorSync() {
+    final anchor = _anchor;
+    if (anchor == null || !hasPixels || !photolineCanSnap) return;
+
+    final dim = _snapDimensions;
+    double offset = 0;
+    double extent = 0;
+    for (var i = 0; i <= anchor; i++) {
+      final h = controller.snapBuilder!(i, dim);
+      // The list is being reloaded.
+      if (h == null) return;
+      offset += extent;
+      extent = h;
+    }
+
+    var shift = offset - _anchorOffset;
+    if (!_activityIsAbsolute) {
+      // The item shrinks under the viewport top: stop at its end instead of
+      // sliding over the next ones.
+      final lead = pixels - _anchorOffset;
+      if (lead <= _anchorExtent && lead > extent) shift -= lead - extent;
+    }
+
+    _anchorOffset = offset;
+    _anchorExtent = extent;
+    if (shift == 0) return;
+    _anchorShift += shift;
+    correctPixels(pixels + shift);
+  }
+
+  SliverLayoutDimensions get _snapDimensions => SliverLayoutDimensions(
+    scrollOffset: 0,
+    precedingScrollExtent: 0,
+    viewportMainAxisExtent: _viewportDimension!,
+    crossAxisExtent: controller.boxConstraints!.maxWidth,
+  );
+
   void photolineScrollToNext(int direction) {
     if (controller.snapBuilder == null) return;
+    _anchorSync();
 
     double dist = double.infinity;
     double so = 0;
@@ -154,6 +227,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     if (current < 0 || current >= offsets.length) return;
 
     //unawaited(animateTo(offsets[current],duration: const Duration(milliseconds: 300), curve: Curves.linear));
+    final target = offsets[current];
     beginActivity(
       BallisticScrollActivity(
         this,
@@ -164,7 +238,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
             ratio: 1.2,
           ),
           pixels,
-          offsets[current],
+          target,
           0,
           tolerance: physics.toleranceFor(this),
         ),
@@ -172,6 +246,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
         activity?.shouldIgnorePointer ?? true,
       ),
     );
+    _anchorTo(target);
   }
 
   (int index, double target, double height) _photolineClosestTop(
@@ -296,6 +371,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
 
     final double? oldViewportDimensions = hasViewportDimension ? this.viewportDimension : null;
     if (viewportDimension == oldViewportDimensions) {
+      _anchorSync();
       return true;
     }
 
@@ -304,8 +380,10 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
       _didChangeViewportDimensionOrReceiveCorrection = true;
     }
 
-    /// snap photolines
-    if (controller.snapBuilder != null) {
+    _anchorSync();
+
+    /// snap photolines, an activity on its way already goes to one
+    if (controller.snapBuilder != null && !(_activityIsAbsolute && _anchor != null)) {
       final double? oldPixels = hasPixels ? pixels : null;
 
       double newPixels = 0;
@@ -334,6 +412,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
 
       if (newPixels != oldPixels) {
         correctPixels(newPixels);
+        _anchorTo(newPixels);
         return false;
       }
     }
@@ -476,6 +555,11 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     assert(other.activity != null);
     _activity = other.activity;
     if (other is ScrollSnapPosition) {
+      _photolineLastScrollIndex = other._photolineLastScrollIndex;
+      _anchor = other._anchor;
+      _anchorOffset = other._anchorOffset;
+      _anchorExtent = other._anchorExtent;
+      _anchorShift = other._anchorShift;
       other._activity = null;
     }
     if (other.runtimeType != runtimeType) {
@@ -504,6 +588,10 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
 
   @override
   double setPixels(double newPixels) {
+    final double before = pixels;
+    _anchorSync();
+    newPixels += _activityIsAbsolute ? _anchorShift : pixels - before;
+
     final delta = newPixels - pixels;
     if (delta == 0) return _setPixels(newPixels);
 
@@ -579,6 +667,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
         }
         notifyListeners();
         didUpdateScrollPositionBy(pixels - oldPixels);
+        if (!_activityIsAbsolute) _anchorTo(pixels);
       }
       if (overscroll.abs() > precisionErrorTolerance) {
         didOverscrollBy(overscroll);
@@ -605,6 +694,8 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     assert(hasPixels);
     _impliedVelocity = value - pixels;
     _pixels = value;
+    _anchorTo(value);
+    _photolineClosestTop(value);
     notifyListeners();
     SchedulerBinding.instance.addPostFrameCallback((timeStamp) {
       _impliedVelocity = 0;
@@ -793,6 +884,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     required Duration duration,
     required Curve curve,
   }) {
+    _anchorSync();
     if (nearEqual(to, pixels, physics.toleranceFor(this).distance)) {
       // Skip the animation, go straight to the position as we are already close.
       jumpTo(to);
@@ -808,6 +900,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
       vsync: context.vsync,
     );
     beginActivity(activity);
+    _anchorTo(to);
     return activity.done;
   }
 
@@ -902,6 +995,9 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
       return;
     }
     assert(newActivity.delegate == this);
+    _anchorSync();
+    _anchorShift = 0;
+    if (hasPixels) _anchorTo(pixels);
     _beginActivity(newActivity);
     _currentDrag?.dispose();
     _currentDrag = null;
@@ -1042,6 +1138,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
   @override
   void goBallistic(double velocity) {
     assert(hasPixels);
+    _anchorSync();
     final Simulation? simulation = physics.createBallisticSimulation(
       this,
       velocity,
@@ -1055,6 +1152,8 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
           shouldIgnorePointer,
         ),
       );
+      // Where it stops: no simulation here lasts that long.
+      _anchorTo(simulation.x(1000));
     } else {
       goIdle();
     }
