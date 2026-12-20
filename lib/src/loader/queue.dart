@@ -10,6 +10,12 @@ import 'package:photoline/src/loader/platform_io.dart'
     if (dart.library.js_interop) 'package:photoline/src/loader/platform_web.dart'
     as platform;
 
+/// Shows photos. Not [visible] while another screen covers it: it does not
+/// paint then, so it cannot tell by itself that nothing is needed.
+abstract interface class PhotoHolder {
+  bool get visible;
+}
+
 enum _Stage { idle, waiting, queued, loading, ready }
 
 /// One address: its image and the way to it.
@@ -27,10 +33,10 @@ class PhotoEntry {
   /// Who shows the photo now.
   final Set<Object> _holders = {};
 
-  /// Asked for without a holder: nobody will tell when it is not needed.
-  bool _pinned = false;
+  bool get _needed => _holders.isNotEmpty;
 
-  bool get _needed => _pinned || _holders.isNotEmpty;
+  /// The queue has forgotten it, see [PhotoQueue.clear].
+  bool _gone = false;
 
   int _failures = 0;
   Timer? _retry;
@@ -58,7 +64,8 @@ class PhotoQueue {
   /// Photos on the screen stay even over the limit.
   int maxBytes = 200 << 20;
 
-  static const _timeout = Duration(seconds: 10);
+  /// A load fails when not a byte has come for this long. A slow one goes on.
+  static const _silence = Duration(seconds: 15);
 
   /// The ones released last are at the end.
   final Map<String, PhotoEntry> _entries = {};
@@ -75,16 +82,12 @@ class PhotoQueue {
 
   void want(
     String uri, {
-    Object? holder,
+    required Object holder,
     required Map<String, String>? Function() headers,
     required Uint8List? Function() body,
   }) {
     final entry = _entries[uri] ??= PhotoEntry._(uri);
-    if (holder == null) {
-      entry._pinned = true;
-    } else {
-      entry._holders.add(holder);
-    }
+    entry._holders.add(holder);
     if (entry._image != null || entry._stage != _Stage.idle) return;
 
     entry
@@ -109,9 +112,12 @@ class PhotoQueue {
         _queue.remove(entry);
         entry._stage = _Stage.idle;
         _tellLoading(entry);
-      // It goes on until somebody else needs its place.
+      // Another painter may take it in the same frame.
       case _Stage.loading:
-        scheduleMicrotask(_next);
+        scheduleMicrotask(() {
+          if (!entry._needed && _loads.contains(entry)) _giveUp(entry);
+          _next();
+        });
       case _Stage.idle || _Stage.ready:
     }
     _entries.remove(uri);
@@ -126,14 +132,49 @@ class PhotoQueue {
     _next();
   }
 
+  /// Forgets everything: the photos belong to a user who has left.
+  void clear() {
+    for (final entry in _entries.values) {
+      entry
+        .._gone = true
+        .._retry?.cancel();
+      entry._image?.dispose();
+      entry._image = null;
+    }
+    for (final (_, image) in _ready) {
+      image.dispose();
+    }
+    _loads.toList().forEach(_giveUp);
+    _entries.clear();
+    _queue.clear();
+    _ready.clear();
+    _bytes = 0;
+    scheduleMicrotask(() => onLoading(''));
+  }
+
+  void _giveUp(PhotoEntry entry) {
+    _loads.remove(entry);
+    if (!entry._abort!.isCompleted) entry._abort!.complete();
+  }
+
+  /// Stops what only covered screens want. They ask again when they paint.
+  void dropCovered() {
+    final visible = <Object, bool>{};
+    bool covered(PhotoEntry entry) =>
+        !entry._holders.any((it) => visible[it] ??= it is! PhotoHolder || it.visible);
+
+    _loads.where(covered).toList().forEach(_giveUp);
+    for (final entry in _queue.where(covered).toList()) {
+      _queue.remove(entry);
+      entry._stage = _Stage.idle;
+      _tellLoading(entry);
+    }
+  }
+
   void _next() {
-    while (_queue.isNotEmpty) {
-      if (_loads.length >= maxLoads) {
-        final useless = _loads.where((e) => !e._needed).firstOrNull;
-        if (useless == null) return;
-        _loads.remove(useless);
-        useless._abort!.complete();
-      }
+    if (_queue.isEmpty) return;
+    dropCovered();
+    while (_queue.isNotEmpty && _loads.length < maxLoads) {
       final entry = _queue.removeFirst();
       _loads.add(entry);
       unawaited(_load(entry));
@@ -143,18 +184,31 @@ class PhotoQueue {
   Future<void> _load(PhotoEntry entry) async {
     final abort = entry._abort = Completer<void>();
     entry._stage = _Stage.loading;
-    final timer = Timer(_timeout, () {
-      if (!abort.isCompleted) abort.complete();
-    });
+    Timer? timer;
+    var finished = false;
+    void alive() {
+      timer?.cancel();
+      if (finished) return;
+      timer = Timer(_silence, () {
+        if (!abort.isCompleted) abort.complete();
+      });
+    }
+
+    alive();
 
     ui.Image? image;
     Object? error;
     try {
-      image = await fetch(Uri.parse(entry.uri), headers: entry._headers, body: entry._body, abort: abort.future);
+      image = await fetch(Uri.parse(entry.uri), headers: entry._headers, body: entry._body, abort: abort.future, alive: alive);
     } catch (e) {
       error = e;
     }
-    timer.cancel();
+    finished = true;
+    timer?.cancel();
+    if (entry._gone) {
+      image?.dispose();
+      return;
+    }
 
     // Without its place it was given up, that is not a failure.
     final givenUp = !_loads.remove(entry);
@@ -182,6 +236,7 @@ class PhotoQueue {
     _showing = true;
     SchedulerBinding.instance.scheduleFrameCallback((_) {
       _showing = false;
+      if (_ready.isEmpty) return;
       final (entry, image) = _ready.removeFirst();
       entry
         .._image = image

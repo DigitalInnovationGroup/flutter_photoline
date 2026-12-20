@@ -18,7 +18,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
   int get _count => _controller.count;
 
-  final _shown = PhotolineShown();
+  late final _shown = PhotolineShown(this);
 
   @override
   void attach(PipelineOwner owner) {

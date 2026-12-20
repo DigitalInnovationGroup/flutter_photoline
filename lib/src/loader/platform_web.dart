@@ -19,7 +19,19 @@ onmessage = async ({data: {id, uri, headers, body}}) => {
   try {
     const response = await fetch(uri, {method: body ? 'POST' : 'GET', headers, body, signal: job.signal});
     if (response.status !== 200) throw new Error('status ' + response.status);
-    const blob = await response.blob();
+    const reader = response.body.getReader();
+    const parts = [];
+    let told = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      parts.push(value);
+      if (Date.now() - told > 1000) {
+        told = Date.now();
+        postMessage({id, alive: true});
+      }
+    }
+    const blob = new Blob(parts, {type: response.headers.get('content-type') || ''});
     const decoded = tail.then(() => {
       if (job.signal.aborted) throw new Error('aborted');
       return createImageBitmap(blob);
@@ -39,9 +51,11 @@ extension type _Answer._(JSObject _) implements JSObject {
   external int get id;
   external web.ImageBitmap? get image;
   external String? get error;
+  external bool? get alive;
 }
 
 final Map<int, Completer<web.ImageBitmap>> _jobs = {};
+final Map<int, void Function()> _alive = {};
 int _lastId = 0;
 
 /// `null` when the browser does not let the worker start.
@@ -60,6 +74,7 @@ web.Worker? _start() {
 
 void _onAnswer(web.MessageEvent event) {
   final answer = event.data! as _Answer;
+  if (answer.alive ?? false) return _alive[answer.id]?.call();
   final job = _jobs.remove(answer.id);
   final image = answer.image;
   if (job == null) {
@@ -86,12 +101,14 @@ Future<ui.Image> fetchPhoto(
   Map<String, String>? headers,
   Uint8List? body,
   required Future<void> abort,
+  required void Function() alive,
 }) async {
   final worker = _worker;
-  if (worker == null) return main_thread.fetchPhoto(uri, headers: headers, body: body, abort: abort);
+  if (worker == null) return main_thread.fetchPhoto(uri, headers: headers, body: body, abort: abort, alive: alive);
 
   final id = ++_lastId;
   final job = _jobs[id] = Completer<web.ImageBitmap>();
+  _alive[id] = alive;
   unawaited(
     abort.then((_) {
       if (_jobs.remove(id) == null) return;
@@ -103,5 +120,9 @@ Future<ui.Image> fetchPhoto(
   worker.postMessage(
     {'id': id, 'uri': Uri.base.resolveUri(uri).toString(), 'headers': ?headers, 'body': ?body}.jsify(),
   );
-  return ui_web.createImageFromImageBitmap(await job.future);
+  try {
+    return await ui_web.createImageFromImageBitmap(await job.future);
+  } finally {
+    _alive.remove(id);
+  }
 }

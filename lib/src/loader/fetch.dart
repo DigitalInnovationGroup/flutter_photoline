@@ -6,8 +6,14 @@ import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
 
 /// Loads and decodes one photo. Throws when it fails or when [abort] completes.
+/// Calls `alive` while the bytes are coming.
 typedef PhotoFetch =
-    Future<ui.Image> Function(Uri uri, {Map<String, String>? headers, Uint8List? body, required Future<void> abort});
+    Future<ui.Image> Function(Uri uri, {
+      Map<String, String>? headers,
+      Uint8List? body,
+      required Future<void> abort,
+      required void Function() alive,
+    });
 
 final _client = http.Client();
 
@@ -23,14 +29,20 @@ Future<ui.Image> fetchPhoto(
   Map<String, String>? headers,
   Uint8List? body,
   required Future<void> abort,
+  required void Function() alive,
 }) async {
   final request = http.AbortableRequest(body == null ? 'GET' : 'POST', uri, abortTrigger: abort);
   if (headers != null) request.headers.addAll(headers);
   if (body != null) request.bodyBytes = body;
 
-  final response = await http.Response.fromStream(await _client.send(request));
+  final response = await _client.send(request);
+  final bytes = BytesBuilder(copy: false);
+  await for (final chunk in response.stream) {
+    alive();
+    bytes.add(chunk);
+  }
   if (response.statusCode != 200) throw http.ClientException('status ${response.statusCode}', uri);
-  return _decode(response.bodyBytes);
+  return _decode(bytes.takeBytes());
 }
 
 Future<ui.Image> _decode(Uint8List bytes) async {

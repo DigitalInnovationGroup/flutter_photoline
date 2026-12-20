@@ -5,7 +5,7 @@ class _PhotolinePhotoPaint extends RenderProxyBox {
 
   PhotolineLoader _loader;
   double _sigma;
-  final _shown = PhotolineShown();
+  late final _shown = PhotolineShown(this);
 
   @override
   void detach() {

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/src/loader/queue.dart';
 
@@ -12,7 +13,19 @@ final _queue = PhotoQueue(
 
 /// The photos that one painter shows. Their loads go on and their images stay
 /// in memory until the painter drops them.
-class PhotolineShown {
+class PhotolineShown implements PhotoHolder {
+  PhotolineShown(this._painter);
+
+  final RenderObject _painter;
+
+  @override
+  bool get visible {
+    for (RenderObject? it = _painter; it != null; it = it.parent) {
+      if (it is RenderOffstage && it.offstage) return false;
+    }
+    return true;
+  }
+
   Set<String> _now = {};
   Set<String> _before = {};
 
@@ -79,6 +92,14 @@ abstract class PhotolineLoader {
   /// Memory for the photos that are not on the screen (default: 200 MB)
   static set maxBytes(int value) => _queue.maxBytes = value;
 
+  /// Stops the loads of the screens that are under an `Offstage`. Call it when
+  /// a screen has been covered; otherwise they stop when the next photo is asked
+  /// for.
+  static void dropCovered() => _queue.dropCovered();
+
+  /// Stops all loads and frees all photos: they belong to a user who has left
+  static void clear() => _queue.clear();
+
   @visibleForTesting
   static PhotoQueue get queue => _queue;
 
@@ -133,11 +154,6 @@ abstract class PhotolineLoader {
     opacity = math.min(1.0, current + frames * opacitySpeed);
   }
 
-  /// Loads the photo and keeps it for good. Painters use [PhotolineShown].
-  void spawn() {
-    final u = uri;
-    if (u != null && u.isNotEmpty) _want(u);
-  }
-
-  void _want(String uri, [Object? holder]) => _queue.want(uri, holder: holder, headers: () => headers, body: body);
+  /// Only painters load photos, through [PhotolineShown]
+  void _want(String uri, Object holder) => _queue.want(uri, holder: holder, headers: () => headers, body: body);
 }

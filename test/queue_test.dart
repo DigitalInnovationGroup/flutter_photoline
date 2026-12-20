@@ -13,13 +13,19 @@ Future<ui.Image> _image() {
   return recorder.endRecording().toImage(10, 10);
 }
 
+class _Screen implements PhotoHolder {
+  @override
+  bool visible = true;
+}
+
 void main() {
+  late void Function() tick;
   late PhotoQueue queue;
   late Map<String, Completer<ui.Image>> loads;
   late List<String> aborted;
   late List<String> loaded;
 
-  void want(String uri, [Object? holder = 'screen']) =>
+  void want(String uri, [Object holder = 'screen']) =>
       queue.want(uri, holder: holder, headers: () => null, body: () => null);
 
   setUp(() {
@@ -27,7 +33,8 @@ void main() {
     aborted = [];
     loaded = [];
     queue = PhotoQueue(onLoaded: loaded.add, onLoading: (_) {})
-      ..fetch = (uri, {headers, body, required abort}) {
+      ..fetch = (uri, {headers, body, required abort, required alive}) {
+        tick = alive;
         final load = loads['$uri'] = Completer<ui.Image>();
         unawaited(
           abort.then((_) {
@@ -59,17 +66,22 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('a needless load gives its place up only when it is wanted', (tester) async {
+  testWidgets('a load stops when the photo leaves the screen', (tester) async {
     queue.maxLoads = 2;
     want('a');
     want('b');
     queue.release('a', 'screen');
+    // Another painter took it in the same frame: nothing is lost.
+    want('a', 'other');
     await tester.pump();
     expect(aborted, isEmpty);
 
-    want('c');
+    queue.release('a', 'other');
     await tester.pump();
     expect(aborted, ['a']);
+
+    want('c');
+    await tester.pump();
     expect(loads.keys, ['a', 'b', 'c']);
 
     // Back on the screen: it starts at once, giving up was not a failure.
@@ -100,7 +112,7 @@ void main() {
 
   testWidgets('memory is freed from the photos shown long ago', (tester) async {
     queue.maxBytes = _size * 2;
-    Future<void> load(String uri, [Object? holder = 'screen']) async {
+    Future<void> load(String uri, [Object holder = 'screen']) async {
       want(uri, holder);
       loads[uri]!.complete((await tester.runAsync(_image))!);
       await tester.pump();
@@ -127,13 +139,10 @@ void main() {
     expect(queue['a']!.image, isNotNull);
     expect(queue['c']!.image, isNull);
 
-    // Without a holder nobody can tell that it is free.
-    await load('e', null);
     queue
       ..release('a', 'other')
       ..release('d', 'screen');
     await load('f');
-    expect(queue['e']!.image, isNotNull);
     expect(queue['f']!.image, isNotNull);
     expect(queue.bytes, _size * 2);
 
@@ -144,12 +153,65 @@ void main() {
 
   testWidgets('a photo that hangs is loaded again', (tester) async {
     want('a');
-    await tester.pump(const Duration(seconds: 11));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(seconds: 10));
+      tick(); // slow, but the bytes are coming
+    }
+    expect(aborted, isEmpty);
+    await tester.pump(const Duration(seconds: 16));
     expect(aborted, ['a']);
     expect(queue['a']!.loading, isFalse);
     want('a');
     expect(queue['a']!.loading, isTrue);
     loads['a']!.completeError('end');
     await tester.pump();
+  });
+
+  testWidgets('a covered screen does not take places', (tester) async {
+    queue.maxLoads = 2;
+    final under = _Screen();
+    for (final uri in ['a', 'b', 'c', 'd']) {
+      want(uri, under);
+    }
+    expect(loads.keys, ['a', 'b']);
+
+    under.visible = false;
+    want('x');
+    want('y');
+    await tester.pump();
+    expect(aborted, ['a', 'b']);
+    expect(loads.keys, ['a', 'b', 'x', 'y']);
+    expect(queue['c']!.loading, isFalse);
+
+    // Back: it paints and asks again.
+    under.visible = true;
+    queue
+      ..release('x', 'screen')
+      ..release('y', 'screen');
+    want('c', under);
+    await tester.pump();
+    expect(loads.keys, contains('c'));
+    queue.clear();
+    await tester.pump();
+  });
+
+  testWidgets('nothing is left of the previous user', (tester) async {
+    want('a');
+    loads['a']!.complete((await tester.runAsync(_image))!);
+    await tester.pump();
+    await tester.pump();
+    want('b');
+    final late = loads['b']!;
+    queue.clear();
+    await tester.pump();
+    expect(aborted, ['b']);
+    expect((queue['a'], queue['b'], queue.bytes), (null, null, 0));
+
+    // The same address again is a new load, of the new user.
+    want('b');
+    expect(loads['b'], isNot(late));
+    queue.release('b', 'screen');
+    await tester.pump(const Duration(minutes: 1));
+    expect(loaded, ['a']);
   });
 }
