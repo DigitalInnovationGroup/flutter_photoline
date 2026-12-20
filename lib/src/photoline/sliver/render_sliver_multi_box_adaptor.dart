@@ -18,6 +18,8 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
   int get _count => _controller.count;
 
+  final _shown = PhotolineShown();
+
   @override
   void attach(PipelineOwner owner) {
     PhotolineLoaderNotifier.instance.addListener(markNeedsPaint);
@@ -29,6 +31,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
   void detach() {
     PhotolineLoaderNotifier.instance.removeListener(markNeedsPaint);
     PhotolineLoadingNotifier.instance.removeListener(markNeedsPaint);
+    _shown.clear();
     super.detach();
   }
 
@@ -80,7 +83,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
   /// --- paint
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (firstChild == null) return;
+    if (firstChild == null) return _shown.clear();
 
     RenderBox? child = childAfter(firstChild!);
     RenderBox? dragBox;
@@ -123,8 +126,10 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
       final loader = _controller.getLoader?.call(index);
 
+      // The dragged photo is painted by the holder.
+      if (loader != null && (canPaint || child == dragBox)) _shown.add(loader);
+
       if (canPaint && loader != null) {
-        loader.spawn();
 
         final canvas = context.canvas;
         final size = child.size;
@@ -191,6 +196,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       }
       child = childAfter(child);
     }
+    _shown.end();
 
     if (dragBox != null && dragOffset != null) {
       //context.paintChild(dragBox, dragOffset);

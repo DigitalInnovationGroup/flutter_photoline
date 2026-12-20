@@ -5,6 +5,13 @@ class _PhotolinePhotoPaint extends RenderProxyBox {
 
   PhotolineLoader _loader;
   double _sigma;
+  final _shown = PhotolineShown();
+
+  @override
+  void detach() {
+    _shown.clear();
+    super.detach();
+  }
 
   /// The image and the opacity change inside of the same loader, so every
   /// update paints.
@@ -22,11 +29,13 @@ class _PhotolinePhotoPaint extends RenderProxyBox {
     final cdx = offset.dx;
     final cdy = offset.dy;
 
-    if (w == 0 || h == 0) return;
+    if (w == 0 || h == 0) return _shown.clear();
 
     final imrect = Rect.fromLTWH(offset.dx, offset.dy, w, h);
 
-    _loader.spawn();
+    _shown
+      ..add(_loader)
+      ..end();
     canvas
       ..save()
       ..clipRect(imrect);
