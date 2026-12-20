@@ -623,36 +623,24 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
     }
   }
 
-  bool _onNotification(ScrollNotification notification) {
-    if (notification is PhotolinePointerScrollNotification) {
-      switch (controller.action.value) {
-        case PhotolineAction.open:
-        case PhotolineAction.close:
-          if (!_position.hasPixels) return true;
-          final dx = notification.event.scrollDelta.dy;
-          final pp = _position.pixels;
-          final max = _position.maxScrollExtent;
-          final min = _position.minScrollExtent;
-
-          if (min + max == 0) return false;
-          if (dx > 0) {
-            if (pp >= max) return false;
-          } else {
-            if (pp <= min) return false;
-          }
-          final double velocity = (math.max(dx.abs(), 50) * dx.sign) * 10;
-
-          _position.goBallistic(velocity);
-          return true;
-        case PhotolineAction.opening:
-        case PhotolineAction.closing:
-        case PhotolineAction.drag:
-        case PhotolineAction.upload:
-          return true;
-      }
-      //return false;
+  /// The wheel scrolls the album while there is something left to scroll.
+  VoidCallback? _wheelAction(double delta) {
+    switch (controller.action.value) {
+      case PhotolineAction.open:
+      case PhotolineAction.close:
+        if (!_position.hasPixels) return () {};
+        final atEdge = delta > 0 ? _position.pixels >= _position.maxScrollExtent : _position.pixels <= _position.minScrollExtent;
+        if (atEdge) return null;
+        return () => _position.goBallistic(math.max(delta.abs(), 50) * delta.sign * 10);
+      case PhotolineAction.opening:
+      case PhotolineAction.closing:
+      case PhotolineAction.drag:
+      case PhotolineAction.upload:
+        return () {};
     }
+  }
 
+  bool _onNotification(ScrollNotification notification) {
     if (notification.depth != 0) return false;
     final a = controller.action.value;
 
@@ -821,6 +809,7 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
                         axisDirection: AxisDirection.right,
                         controller: controller,
                         physics: _physics,
+                        wheelAction: _wheelAction,
                         viewportBuilder: (context, position) => PhotolineViewport(
                           offset: position,
                           slivers: [

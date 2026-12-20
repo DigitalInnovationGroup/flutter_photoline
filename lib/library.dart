@@ -20,7 +20,6 @@ export 'src/scroll/snap/refresh/mixin.dart';
 export 'src/scroll/snap/refresh/painter.dart';
 export 'src/scroll/snap/simulation/spring.dart';
 export 'src/scroll/snap/snap.dart';
-export 'src/scrollable/notification/pointer.dart';
 export 'src/scrollable/scrollable.dart';
 export 'src/shimmer/container.dart';
 export 'src/shimmer/shimmer.dart';

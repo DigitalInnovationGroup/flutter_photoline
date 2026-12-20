@@ -26,8 +26,10 @@ class PhotolineScrollPhysics extends ScrollPhysics {
   @override
   PhotolineScrollPhysics applyTo(ScrollPhysics? ancestor) => PhotolineScrollPhysics(parent: buildParent(ancestor));
 
+  /// Keeps [Scrollable] away from the wheel, see
+  /// `PhotolineScrollable.wheelAction`. Dragging is allowed by the position.
   @override
-  bool shouldAcceptUserOffset(ScrollMetrics position) => true;
+  bool shouldAcceptUserOffset(ScrollMetrics position) => false;
 
   @override
   double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {

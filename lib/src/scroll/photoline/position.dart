@@ -349,7 +349,7 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
     assert(_pendingDimensions);
     activity!.applyNewDimensions();
     _updateSemanticActions();
-    context.setCanDrag(physics.shouldAcceptUserOffset(this));
+    context.setCanDrag(true);
   }
 
   @override

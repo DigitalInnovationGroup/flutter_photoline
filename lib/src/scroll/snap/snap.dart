@@ -245,12 +245,6 @@ class ScrollSnapState extends State<ScrollSnap>
 
           final scrollable = NotificationListener(
             onNotification: (notification) {
-              if (notification is PhotolinePointerScrollNotification) {
-                final dx = notification.event.scrollDelta.dy;
-                final double velocity = (math.max(dx.abs(), 50) * dx.sign) * 10;
-                controller.position.goBallistic(velocity);
-                return false;
-              }
               if (notification is ScrollStartNotification &&
                   notification.dragDetails != null) {
                 controller.isUserDrag.value = true;
