@@ -9,7 +9,6 @@ export 'src/photoline/controller.dart';
 export 'src/photoline/loader.dart';
 export 'src/photoline/photoline.dart';
 export 'src/photoline/tile/mixin.dart';
-export 'src/scroll/activity/idle.dart';
 export 'src/scroll/extent/physics.dart';
 export 'src/scroll/extent/view.dart';
 export 'src/scroll/snap/controller.dart';

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:photoline/src/photoline/controller.dart';
+import 'package:photoline/src/photoline/loader.dart';
 import 'package:photoline/src/photoline/photoline.dart';
 import 'package:photoline/src/utils/action.dart';
 import 'package:photoline/src/utils/draw_image.dart';
@@ -19,13 +20,15 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
   @override
   void attach(PipelineOwner owner) {
-    _photoline.animationRepaint.addListener(markNeedsLayout);
+    PhotolineLoaderNotifier.instance.addListener(markNeedsPaint);
+    PhotolineLoadingNotifier.instance.addListener(markNeedsPaint);
     super.attach(owner);
   }
 
   @override
   void detach() {
-    _photoline.animationRepaint.removeListener(markNeedsLayout);
+    PhotolineLoaderNotifier.instance.removeListener(markNeedsPaint);
+    PhotolineLoadingNotifier.instance.removeListener(markNeedsPaint);
     super.detach();
   }
 

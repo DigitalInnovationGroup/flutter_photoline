@@ -39,8 +39,6 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
 
   PhotolineScrollPosition get _position => widget.controller.position;
 
-  int _lastReportedPage = 0;
-
   int _pageTargetClose = -1;
 
   final _physics = const PhotolineScrollPhysics();
@@ -48,11 +46,6 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
   final List<PhotolinePosition> positionWidth = [];
 
   late final PhotolineHolderState? holder;
-
-  set _aspectRatio(double value) {
-    final av = controller.aspectRatio.value;
-    controller.aspectRatio.value = (av + value).clamp(0, 1);
-  }
 
   void _listenerPositionClosing() {
     final t = Curves.easeInOut.transform(animationPosition.value);
@@ -664,16 +657,11 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
         controller.pageActivePaginator.value = nearEqual(pto, po, .02) ? controller.pageTargetOpen.value : -1;
 
         controller.pageActiveOpenComplete.value = controller.pageActivePaginator.value;
-
-        final currentPage = controller.position.pageOpen.round();
-        if (currentPage != _lastReportedPage) {
-          _lastReportedPage = currentPage;
-        }
       }
     }
 
     if (notification is UserScrollNotification) {
-      final holding = notification.direction == ScrollDirection.idle && controller.position.activity is PhotolineIdleScrollActivity;
+      final holding = notification.direction == ScrollDirection.idle && controller.position.isIdle;
       controller.pageActiveOpenComplete.value = holding ? controller.pageActivePaginator.value : -1;
     }
 
@@ -728,31 +716,19 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
           }
         });
 
-  final _aspectFrames = PhotolineFrames();
+  late final Ticker _mod;
+  final _modFrames = PhotolineFrames();
 
-  late final AnimationController animationAspectRatio =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 50 * 1000),
-      )..addListener(() {
-        final dx = _aspectFrames.next(animationAspectRatio) * .036;
-        switch (controller.action.value) {
-          case PhotolineAction.open || PhotolineAction.opening:
-            _aspectRatio = dx;
-          case PhotolineAction.closing || PhotolineAction.close || PhotolineAction.drag || PhotolineAction.upload:
-            _aspectRatio = -dx;
-        }
-      });
+  /// Runs while photos are being added and removed.
+  void startMod() {
+    if (!_mod.isActive) unawaited(_mod.start());
+  }
 
-  late final AnimationController animationAdd = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 20 * 1000),
-  )..addListener(controller.onAnimationAdd);
-
-  late final animationRepaint = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1000),
-  );
+  void _onMod(Duration elapsed) {
+    controller.stepMod(_modFrames.next(elapsed));
+    if (controller.mod.isEmpty) _mod.stop();
+    rebuild();
+  }
 
   void _onExpand() => widget.rebuilder();
 
@@ -775,6 +751,7 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
     for (final state in _states(c)) {
       state.addListener(_onControllerState);
     }
+    if (c.mod.isNotEmpty) startMod();
   }
 
   void _detach(PhotolineController c) {
@@ -801,15 +778,12 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
 
   @override
   void initState() {
+    _mod = createTicker(_onMod);
     holder = context.findAncestorStateOfType<PhotolineHolderState>();
     holder?.photolines.add(this);
     _attach(controller);
 
     holder?.animationDrag.addListener(rebuild);
-
-    unawaited(animationRepaint.repeat());
-    unawaited(animationAdd.repeat());
-    unawaited(animationAspectRatio.repeat());
 
     super.initState();
   }
@@ -819,10 +793,8 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
     _detach(controller);
 
     /// anim
-    animationRepaint.dispose();
     animationPosition.dispose();
-    animationAdd.dispose();
-    animationAspectRatio.dispose();
+    _mod.dispose();
 
     /// holder
     holder?.animationDrag.removeListener(rebuild);

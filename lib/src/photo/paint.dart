@@ -1,48 +1,17 @@
 part of 'photo.dart';
 
 class _PhotolinePhotoPaint extends RenderProxyBox {
-  _PhotolinePhotoPaint({
-    required AnimationController animation,
-    required PhotolineLoader loader,
-    required this.sigma,
-  }) {
-    _animation = animation;
+  _PhotolinePhotoPaint(this._loader, this._sigma);
+
+  PhotolineLoader _loader;
+  double _sigma;
+
+  /// The image and the opacity change inside of the same loader, so every
+  /// update paints.
+  void update(PhotolineLoader loader, double sigma) {
     _loader = loader;
-  }
-
-  late AnimationController _animation;
-
-  AnimationController get animation => _animation;
-
-  final double sigma;
-
-  set animation(AnimationController value) {
-    if (_animation == value) return;
-    _animation.removeListener(markNeedsPaint);
-    _animation = value;
-    _animation.addListener(markNeedsPaint);
-  }
-
-  late PhotolineLoader _loader;
-
-  PhotolineLoader get loader => _loader;
-
-  set loader(PhotolineLoader value) {
-    if (_loader == value) return;
-    _loader = value;
+    _sigma = sigma;
     markNeedsPaint();
-  }
-
-  @override
-  void attach(PipelineOwner owner) {
-    _animation.addListener(markNeedsLayout);
-    super.attach(owner);
-  }
-
-  @override
-  void detach() {
-    _animation.removeListener(markNeedsLayout);
-    super.detach();
   }
 
   @override
@@ -110,7 +79,6 @@ class _PhotolinePhotoPaint extends RenderProxyBox {
       );
     }
 
-    _loader.tickOpacity(_animation.velocity);
     final double opacity = _loader.opacity;
 
     final double opacityback = 1 - opacity;
@@ -121,8 +89,8 @@ class _PhotolinePhotoPaint extends RenderProxyBox {
           image: _loader.blur!,
           opacity: 1,
           filter: ui.ImageFilter.blur(
-            sigmaX: sigma,
-            sigmaY: sigma,
+            sigmaX: _sigma,
+            sigmaY: _sigma,
             tileMode: TileMode.mirror,
           ),
         );

@@ -66,7 +66,6 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
   }
 
-  // The photoline repaints forever, so pumpAndSettle never ends.
   Future<List<double>> track(WidgetTester t, int i, {void Function(int frame)? at}) async {
     final tops = [top(t, i)];
     for (var f = 0; f < 120; f++) {

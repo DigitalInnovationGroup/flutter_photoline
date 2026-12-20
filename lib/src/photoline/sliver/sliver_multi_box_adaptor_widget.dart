@@ -31,7 +31,10 @@ class PhotolineSliverMultiBoxAdaptorWidget extends SliverMultiBoxAdaptorWidget {
   void updateRenderObject(BuildContext context, PhotolineRenderSliverMultiBoxAdaptor renderObject) {
     renderObject
       ..controller = controller
-      ..photoline = photoline;
+      ..photoline = photoline
+      // Widths and offsets live outside of the widget and have no events of
+      // their own: whoever moves them rebuilds the photoline.
+      ..markNeedsLayout();
   }
 }
 

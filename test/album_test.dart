@@ -53,7 +53,6 @@ Future<void> _show(WidgetTester tester, _Album? album, {double width = _width}) 
       ),
     );
 
-// The photoline repaints forever, so pumpAndSettle never ends.
 Future<void> _run(WidgetTester tester, int ms, {int frame = 16}) async {
   for (var t = 0; t < ms; t += frame) {
     await tester.pump(Duration(milliseconds: frame));
@@ -101,6 +100,53 @@ void main() {
     album.builds = 0;
     await _run(tester, 500);
     expect(album.builds, 0);
+  });
+
+  testWidgets('no frames are drawn while nothing happens', (tester) async {
+    final album = _Album(6);
+    await _show(tester, album);
+    await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+
+    album.photoline!.toPage(2);
+    await tester.pumpAndSettle();
+    expect(album.action.value, PhotolineAction.open);
+    expect(_photo(tester, 2), const Rect.fromLTWH(_side, 0, _open, 300));
+
+    await tester.timedDragFrom(const Offset(500, 150), const Offset(-300, 0), const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(_photo(tester, 3), const Rect.fromLTWH(_side, 0, _open, 300));
+
+    album.photoline!.close();
+    await tester.pumpAndSettle();
+    expect(album.action.value, PhotolineAction.close);
+
+    album.position.jumpToPage(0);
+    album.removeItem(0);
+    await tester.pumpAndSettle();
+    expect(album.photos, [1, 2, 3, 4, 5]);
+    expect(_photo(tester, 1).left, 0);
+
+    album.addItemPhotoline(0, 100);
+    await tester.pumpAndSettle();
+    expect(_photo(tester, 100), rectMoreOrLessEquals(const Rect.fromLTWH(0, 0, _width / 3, 300)));
+
+    album.addItemUpload(0, 101);
+    await tester.pumpAndSettle();
+    expect(album.action.value, PhotolineAction.close);
+    expect(_photo(tester, 101).left, 0);
+  });
+
+  testWidgets('photos being removed go on when the album comes back', (tester) async {
+    final album = _Album(6);
+    await _show(tester, album);
+    await tester.pump();
+    album.removeItem(1);
+    await _run(tester, 100);
+    await _show(tester, null);
+    await _show(tester, album);
+    await tester.pumpAndSettle();
+    expect(album.photos, [0, 2, 3, 4, 5]);
   });
 
   testWidgets('tiles see the page change while the opened album is swiped', (tester) async {
@@ -214,8 +260,8 @@ void main() {
 
       album.removeItem(1);
       final remove = await until(() => album.photos.length == 5);
-      album.photoline!.toPage(0);
-      times[frame] = [remove, await until(() => album.aspectRatio.value == 1)];
+      album.addItemPhotoline(0, 100);
+      times[frame] = [remove, await until(() => album.mod.isEmpty)];
       await _show(tester, null);
     }
     for (var i = 0; i < 2; i++) {

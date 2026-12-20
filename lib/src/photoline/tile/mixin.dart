@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
 import 'package:photoline/src/photoline/sliver/render_sliver_multi_box_adaptor.dart';
@@ -15,6 +16,8 @@ mixin PhotolineTileMixin<T extends StatefulWidget> on State<T> {
 
   VoidCallback markNeedsPaint = () {};
 
+  bool _builtLoading = false;
+
   void onImageLoad() {
     final l = loader;
     if (l == null) return;
@@ -28,6 +31,7 @@ mixin PhotolineTileMixin<T extends StatefulWidget> on State<T> {
     super.initState();
     loader = photoline.getLoader?.call(index);
     PhotolineLoaderNotifier.instance.addListener(_onLoaderChange);
+    PhotolineLoadingNotifier.instance.addListener(_onLoadingChange);
   }
 
   @override
@@ -44,6 +48,7 @@ mixin PhotolineTileMixin<T extends StatefulWidget> on State<T> {
   @override
   void dispose() {
     PhotolineLoaderNotifier.instance.removeListener(_onLoaderChange);
+    PhotolineLoadingNotifier.instance.removeListener(_onLoadingChange);
     super.dispose();
   }
 
@@ -56,8 +61,21 @@ mixin PhotolineTileMixin<T extends StatefulWidget> on State<T> {
     }
   }
 
+  /// [PhotolineLoader.loading] has changed. After a failure the next frame may
+  /// start the load again, then nothing changes for the tile.
+  void _onLoadingChange() {
+    final l = loader;
+    if (l == null || l.uri != PhotolineLoadingNotifier.instance.uri) return;
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && l.loading != _builtLoading) super.setState(() {});
+      })
+      ..ensureVisualUpdate();
+  }
+
   @override
   Widget build(BuildContext context) {
+    _builtLoading = loader?.loading ?? false;
     Widget child = buildContent();
 
     if (photoline.canDrag && photoline.photoline?.holder?.dragController != null && photoline.getPhotoCount() > index) {

@@ -36,7 +36,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
-  // The photoline repaints forever, so pumpAndSettle never ends.
   Future<void> wheel(WidgetTester tester, Offset delta, {PointerDeviceKind kind = PointerDeviceKind.mouse}) async {
     final pointer = TestPointer(1, kind)..hover(const Offset(400, 150));
     await tester.sendEventToBinding(pointer.scroll(delta));

@@ -55,7 +55,7 @@ class PhotolineHolderDragController implements Drag {
 
   void onAnimationDrag() {
     if (holder == null) return;
-    final dx = holder!.animationDrag.velocity * _frames.next(holder!.animationDrag);
+    final dx = holder!.animationDrag.velocity * _frames.next(holder!.animationDrag.lastElapsedDuration ?? Duration.zero);
     if (isDragClose) {
       // Use animation value directly with easing for smooth close
       final animValue = holder!.animationDrag.value;

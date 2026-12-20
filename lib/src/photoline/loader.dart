@@ -50,6 +50,21 @@ class PhotolineLoaderNotifier extends ChangeNotifier {
   }
 }
 
+/// Tells that a load has started or failed. After a failure painting asks for
+/// the image again, so only the photos on the screen repeat it.
+class PhotolineLoadingNotifier extends ChangeNotifier {
+  PhotolineLoadingNotifier._();
+
+  static final instance = PhotolineLoadingNotifier._();
+
+  String uri = '';
+
+  void _notify(String uri) {
+    this.uri = uri;
+    notifyListeners();
+  }
+}
+
 class _PhotolineLoaderData {
   ui.Image? image;
   Uint8List? bytes;
@@ -111,19 +126,19 @@ abstract class PhotolineLoader {
 
   bool get imageLoaded => _data.image != null;
 
-  /// Duration of the repaint animation controller used by photo widgets.
-  static Duration animationDuration = const Duration(milliseconds: 1000);
+  /// Whether the image is on its way. It is asked for by painting, so the photos
+  /// off the screen are not loading.
+  bool get loading => _data.queued && _data.image == null;
 
-  /// Opacity increment per animation velocity unit (velocity ≈ 1.0/s at default duration).
-  /// Default 0.01 gives ~100 frames ≈ 1.67 s fade-in at 60 fps.
+  /// Opacity increment per frame of 60 Hz: 0.01 fades in for 1.67 s.
   static double opacitySpeed = 0.01;
 
-  /// Advances opacity toward 1.0 each paint frame. Override in subclass for custom easing.
-  void tickOpacity(double velocity) {
+  /// Advances opacity toward 1.0, the time is in frames of 60 Hz.
+  void tickOpacity(double frames) {
     if (image == null) return;
     final current = opacity;
     if (current >= 1) return;
-    opacity = math.min(1.0, current + velocity * opacitySpeed);
+    opacity = math.min(1.0, current + frames * opacitySpeed);
   }
 
   /// Called by Photoline render to signal that loading should start.
@@ -145,6 +160,8 @@ abstract class PhotolineLoader {
     _map[u] = data;
     _downloadQueue.add(_PhotolineLoaderQueueItem(u, data, headers, body()));
     _processDownloadQueue();
+    // Nobody can rebuild while the photo paints.
+    scheduleMicrotask(() => PhotolineLoadingNotifier.instance._notify(u));
   }
 
   static void _processDownloadQueue() {
@@ -160,7 +177,7 @@ abstract class PhotolineLoader {
     _downloadCount++;
 
     if (data.attempt > 1) {
-      await Future.delayed(const Duration(milliseconds: 200));
+      await Future.delayed(Duration(milliseconds: math.min(200 * data.attempt, 5000)));
     }
 
     try {
@@ -179,8 +196,8 @@ abstract class PhotolineLoader {
       _decodeQueue.add(item);
       _processDecodeQueue();
     } else {
-      // Failed - could retry by re-adding to download queue
       data.queued = false;
+      PhotolineLoadingNotifier.instance._notify(item.uri);
     }
 
     // Continue processing download queue
@@ -221,6 +238,7 @@ abstract class PhotolineLoader {
     data
       ..decoding = false
       ..queued = false;
+    if (img == null) PhotolineLoadingNotifier.instance._notify(item.uri);
 
     // Continue processing decode queue
     _processDecodeQueue();

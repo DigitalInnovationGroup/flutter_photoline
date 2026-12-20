@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
 import 'package:photoline/src/scroll/photoline/position.dart';
 import 'package:photoline/src/utils/drag.dart';
-import 'package:photoline/src/utils/frames.dart';
 import 'package:photoline/src/utils/mod.dart';
 import 'package:photoline/src/utils/size.dart';
 
@@ -95,8 +94,6 @@ abstract class PhotolineController extends ScrollController {
 
   int pageOpenInitial = -1;
 
-  final aspectRatio = ValueNotifier<double>(0);
-
   bool _disposed = false;
 
   /// Finishes a change of state whose animation has gone with the [photoline],
@@ -135,7 +132,6 @@ abstract class PhotolineController extends ScrollController {
     pageActiveOpen.dispose();
     pageActiveOpenComplete.dispose();
     pageTargetOpen.dispose();
-    aspectRatio.dispose();
 
     super.dispose();
   }
@@ -153,12 +149,10 @@ abstract class PhotolineController extends ScrollController {
 
   final List<PhotolineMod?> mod = [];
 
-  final _frames = PhotolineFrames();
-
-  void onAnimationAdd() {
-    if (photoline == null) return;
-    final double dx = _frames.next(photoline!.animationAdd) * .035;
-    if (mod.isEmpty) return;
+  /// Moves the photos that are being added and removed. The time is in frames
+  /// of 60 Hz.
+  void stepMod(double frames) {
+    final double dx = frames * .035;
 
     for (var i = 0; i < mod.length; i++) {
       if (mod[i] == null) continue;
@@ -177,9 +171,6 @@ abstract class PhotolineController extends ScrollController {
       if (mod.last != null) break;
       mod.removeLast();
     }
-
-    // rebuild
-    photoline?.rebuild();
   }
 
   void removeItem(int index) {
@@ -193,6 +184,7 @@ abstract class PhotolineController extends ScrollController {
       if (mod[index]!.dt < 0) return;
       mod[index]!.dt = -1;
     }
+    photoline?.startMod();
   }
 
   bool addItemPhotoline(int index, Object data) {
@@ -202,6 +194,7 @@ abstract class PhotolineController extends ScrollController {
       mod.add(null);
     }
     mod.insert(index, PhotolineMod(0, 1));
+    photoline?.startMod();
     photoline?.rebuild();
     photoline?.widget.rebuilder();
 
