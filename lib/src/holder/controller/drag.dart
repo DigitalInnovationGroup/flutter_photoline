@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
+import 'package:photoline/src/utils/frames.dart';
 import 'package:photoline/src/utils/photoline_tile_intersection.dart';
 
 /// Drag controller.
@@ -33,6 +34,7 @@ class PhotolineHolderDragController implements Drag {
   Timer? _snapTimer;
   late int _scrollDirection;
   late double closeDx;
+  final _frames = PhotolineFrames();
   bool isRemove = false;
 
   /// Fully reset drag controller state so the next drag can start cleanly.
@@ -53,7 +55,7 @@ class PhotolineHolderDragController implements Drag {
 
   void onAnimationDrag() {
     if (holder == null) return;
-    final dx = holder!.animationDrag.velocity;
+    final dx = holder!.animationDrag.velocity * _frames.next(holder!.animationDrag);
     if (isDragClose) {
       // Use animation value directly with easing for smooth close
       final animValue = holder!.animationDrag.value;
@@ -89,8 +91,14 @@ class PhotolineHolderDragController implements Drag {
       }
       // End drag on ALL controllers (not only those with isDragStart,
       // to guarantee no stale state remains after transfer).
-      for (final photoline in holder!.photolines) {
-        photoline.controller.onDragEndEnd(setHolderInactive: false);
+      // The album the photo was taken from may have left the screen.
+      final controllers = {
+        for (final photoline in holder!.photolines) photoline.controller,
+        _initialController,
+        _currentController,
+      };
+      for (final controller in controllers) {
+        controller.onDragEndEnd(setHolderInactive: false);
       }
       // Rebuild photolines after transfer/remove so they reflect the new item counts
       if (doTransfer) {
@@ -139,8 +147,9 @@ class PhotolineHolderDragController implements Drag {
       }
       _currentController = current;
     }
-    final phc = _currentController.photoline!.context;
-    final prb = phc.findRenderObject()! as RenderBox;
+    final currentPhotoline = _currentController.photoline;
+    if (currentPhotoline == null) return _animateControllers(dx);
+    final prb = currentPhotoline.context.findRenderObject()! as RenderBox;
     final pro = prb.localToGlobal(Offset.zero, ancestor: overlayBox);
     var direction = 0;
     const double preciese = 10;
@@ -302,13 +311,13 @@ class PhotolineHolderDragController implements Drag {
     double dx = _tileOffset.dx;
     final double dy = _tileOffset.dy;
     final overlayBox = _overlayState!.context.findRenderObject()! as RenderBox;
-    final photolineBox = _currentController.photoline!.context.findRenderObject()! as RenderBox;
-    final photolineOffset = photolineBox.localToGlobal(Offset.zero, ancestor: overlayBox);
+    final photolineBox = _currentController.photoline?.context.findRenderObject() as RenderBox?;
     // dx
-    if (dx < photolineOffset.dx) dx = photolineOffset.dx;
-    final pr = photolineBox.size.width + photolineOffset.dx;
-    if (dx + _tileSize.width > pr) {
-      dx = pr - _tileSize.width;
+    if (photolineBox != null) {
+      final left = photolineBox.localToGlobal(Offset.zero, ancestor: overlayBox).dx;
+      final right = left + photolineBox.size.width;
+      if (dx < left) dx = left;
+      if (dx + _tileSize.width > right) dx = right - _tileSize.width;
     }
     // dy
     var snapDir = 0;

@@ -78,7 +78,7 @@ class _PhotolineBacksideState extends State<PhotolineBackside>
             o[i] = fo + (i - count) * close;
           }
         case PhotolineAction.open:
-          if (count != 1) break;
+          if (count - _controller.getPagerIndexOffset != 1) break;
           final v = contstraints.maxWidth;
           w[1] = close;
           o[1] = v * _controller.openRatio;

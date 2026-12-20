@@ -111,6 +111,7 @@ class _PhotolinePaginatorItemState extends State<PhotolinePaginatorItem>
     _controller.pageActivePaginator.removeListener(_starLis);
     _controller.action.removeListener(_starLis);
     _starAnim.dispose();
+    _triAnim.dispose();
     super.dispose();
   }
 

@@ -29,8 +29,8 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
   }
 
   double get pageLast {
-    final double ratio = controller.action.value == PhotolineAction.close ? controller.closeRatio : controller.openRatio;
-    return (maxScrollExtent + viewportDimension) / (viewportDimension * ratio) - 1;
+    final count = controller.getPhotoCount();
+    return math.max(0, controller.action.value == PhotolineAction.close ? count - controller.countClose : count - 1).toDouble();
   }
 
   double? _cachedPage;
@@ -48,30 +48,37 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
 
   double pageAdd(double add) => ((page ?? 0) + add).clamp(0, pageLast).roundToDouble();
 
+  /// Where the opened [page] stands: the first one at the left edge, the last
+  /// one at the right, the others in the middle.
+  double _getPixelsFromPageOpen(int page, double vd) {
+    final open = vd * controller.openRatio;
+    final side = (vd - open) * .5;
+    if (page == 0) return 0;
+    if (page == 1 && controller.getPagerIndexOffset > 0) return open;
+    if (page == controller.getPhotoCount() - 1) return page * open - side * 2;
+    return page * open - side;
+  }
+
   double _getPageFromPixelsOpen(double pixels, [double? vd]) {
     vd ??= viewportDimension;
     final open = vd * controller.openRatio;
-    final side = (vd - open) * .5;
+    final last = controller.getPhotoCount() - 1;
+    if (last < 1 || open == 0) return open == 0 ? 0 : pixels / open;
 
-    double page = pixels / (open - side);
+    // A page stands at most `vd - open` to the left of `page * open`.
+    var page = (pixels / open).floor().clamp(0, last - 1);
+    if (page < last - 1 && pixels >= _getPixelsFromPageOpen(page + 1, vd)) page++;
 
-    if (pixels >= open - side) {
-      page = (pixels + side) / open;
-      if (page > pageLast - 1) page = (pixels + side * 2) / open;
-    }
-
-    if (controller.getPagerIndexOffset > 0 && (pixels - open) < (open - side)) {
-      page = pixels / open;
-    }
-
-    return _preciesse(page);
+    final start = _getPixelsFromPageOpen(page, vd);
+    final end = _getPixelsFromPageOpen(page + 1, vd);
+    return _preciesse(page + (pixels - start) / (end - start));
   }
 
   double getPageFromPixels(double pixels, [double? vd]) {
     vd ??= viewportDimension;
     if (controller.action.value == PhotolineAction.close) {
       final base = vd * controller.closeRatio;
-      return pixels / base;
+      return _preciesse(pixels / base);
     }
     return _getPageFromPixelsOpen(pixels, vd);
   }
@@ -84,15 +91,10 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
       return base * page;
     }
 
-    final open = vd * controller.openRatio;
-
-    final skipFirst = controller.getPagerIndexOffset > 0 && page == 1;
-    if (skipFirst) return page * open;
-
-    final side = (vd - open) * .5;
-    if (page < 1) return page * (open - side);
-    if (page == controller.getPhotoCount() - 1) return page * open - side * 2;
-    return page * open - side;
+    final from = page.floor();
+    final start = _getPixelsFromPageOpen(from, vd);
+    if (page == from) return start;
+    return start + (_getPixelsFromPageOpen(from + 1, vd) - start) * (page - from);
   }
 
   @override
@@ -127,7 +129,8 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
     final cn = controller.getViewCount(viewportDimension);
 
     if (oldPixels == null) {
-      page = 0;
+      // The page the album had before it left the screen.
+      page = math.min(controller.recreatePage.toDouble(), pageLast);
     } else if (oldViewportDimensions == 0.0) {
       page = _cachedPage!;
     } else {
@@ -137,7 +140,7 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
         case PhotolineAction.close:
           final base = _viewportDimension! / co;
           page = math.min(
-            (controller.getPhotoCount() - cn).toDouble(),
+            math.max(0, controller.getPhotoCount() - cn).toDouble(),
             (oldPixels / base).roundToDouble(),
           );
         case PhotolineAction.open:
@@ -178,30 +181,16 @@ class PhotolineScrollPosition extends ScrollPosition implements ScrollActivityDe
     return true;
   }
 
-  bool _didInit = false;
-
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
-    //print('🍒 applyContentDimensions $maxScrollExtent');
-
-    if (!_didInit) {
-      _didInit = true;
-      final rp = controller.recreatePage;
-      if (rp > 0) {
-        correctPixels(getPixelsFromPage(rp.toDouble()));
+    if (controller.action.value == PhotolineAction.open) {
+      final offset = controller.getPagerIndexOffset;
+      if (offset > 0 && controller.getPhotoCount() > offset) {
+        // The first photo stands at the left edge even when it is the only one.
+        final first = viewportDimension * controller.openRatio;
+        maxScrollExtent = math.max(maxScrollExtent, first);
+        if (controller.pageOpenInitial != 0) minScrollExtent = first;
       }
-    }
-
-    switch (controller.action.value) {
-      case PhotolineAction.open:
-        if (controller.pageOpenInitial != 0 && controller.getPagerIndexOffset > 0) {
-          minScrollExtent = viewportDimension * controller.openRatio;
-        }
-      case PhotolineAction.opening:
-      case PhotolineAction.close:
-      case PhotolineAction.closing:
-      case PhotolineAction.drag:
-      case PhotolineAction.upload:
     }
 
     assert(haveDimensions == (_lastMetrics != null));

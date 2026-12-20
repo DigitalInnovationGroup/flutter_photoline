@@ -19,15 +19,13 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
   @override
   void attach(PipelineOwner owner) {
-    _controller.photoline?.animationRepaint.addListener(markNeedsLayout);
-    //_controller.photoline?.animationPosition.addListener(markNeedsLayout);
+    _photoline.animationRepaint.addListener(markNeedsLayout);
     super.attach(owner);
   }
 
   @override
   void detach() {
-    _controller.photoline?.animationRepaint.removeListener(markNeedsLayout);
-    //_controller.photoline?.animationPosition.removeListener(markNeedsLayout);
+    _photoline.animationRepaint.removeListener(markNeedsLayout);
     super.detach();
   }
 
@@ -197,6 +195,8 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
   }
 
   /// --- Perform
+  /// The child 0 is a zero-sized leader, so the photo `index` is the child
+  /// `index + 1`.
   RenderBox _firstChild({int index = 0}) {
     if (firstChild == null) addInitialChild(index: index);
     firstChild!.layout(const BoxConstraints(maxHeight: 0, maxWidth: 0));
@@ -250,7 +250,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       final width = p.width.current;
 
       final c = constraints.asBoxConstraints(minExtent: width, maxExtent: width);
-      if (child == null || indexOf(child) != index - 1) {
+      if (child == null || indexOf(child) != index + 1) {
         child = insertAndLayoutChild(c, after: prev);
       } else {
         child.layout(c);
@@ -339,7 +339,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
       final c = constraints.asBoxConstraints(minExtent: itemWidth, maxExtent: itemWidth);
 
-      if (child == null || indexOf(child) != index - 1) {
+      if (child == null || indexOf(child) != index + 1) {
         child = insertAndLayoutChild(c, after: prev);
       } else {
         child.layout(c);
@@ -377,7 +377,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
       width = index < mod.length && mod[index] != null ? mod[index]!.t * wc : wc;
       final c = constraints.asBoxConstraints(minExtent: width, maxExtent: width);
 
-      if (child == null || indexOf(child) != index - 1) {
+      if (child == null || indexOf(child) != index + 1) {
         child = insertAndLayoutChild(c, after: prev);
       } else {
         child.layout(c);
@@ -422,7 +422,7 @@ class PhotolineRenderSliverMultiBoxAdaptor extends RenderSliverMultiBoxAdaptor {
 
       final c = constraints.asBoxConstraints(minExtent: width, maxExtent: width);
 
-      if (child == null || indexOf(child) != index - 1) {
+      if (child == null || indexOf(child) != index + 1) {
         child = insertAndLayoutChild(c, after: prev);
       } else {
         child.layout(c);

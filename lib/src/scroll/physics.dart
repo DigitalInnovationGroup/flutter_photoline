@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/src/scroll/photoline/position.dart';
 import 'package:photoline/src/utils/action.dart';
@@ -23,31 +24,26 @@ class PhotolineScrollPhysics extends ScrollPhysics {
   ratio: 1.1,
    */
 
+  /// The same hard edges everywhere, whatever the platform and the app say.
   @override
-  PhotolineScrollPhysics applyTo(ScrollPhysics? ancestor) => PhotolineScrollPhysics(parent: buildParent(ancestor));
+  PhotolineScrollPhysics applyTo(ScrollPhysics? ancestor) => PhotolineScrollPhysics(parent: buildParent(const ClampingScrollPhysics()));
 
   /// Keeps [Scrollable] away from the wheel, see
   /// `PhotolineScrollable.wheelAction`. Dragging is allowed by the position.
   @override
   bool shouldAcceptUserOffset(ScrollMetrics position) => false;
 
-  @override
-  double applyPhysicsToUserOffset(ScrollMetrics position, double offset) {
-    if (position is PhotolineScrollPosition) {}
-    return super.applyPhysicsToUserOffset(position, offset);
-  }
-
   double _getPage(ScrollMetrics position) {
     if (position is PhotolineScrollPosition) return position.page!;
     return position.pixels / position.viewportDimension;
   }
 
-  double _getPixels(ScrollMetrics position, double page) {
-    if (position is PhotolineScrollPosition) {
-      return position.getPixelsFromPage(page);
-    }
-    return page * position.viewportDimension;
-  }
+  /// Never aims past the edge, where there are no pages.
+  double _getPixels(PhotolineScrollPosition position, double page) => clampDouble(
+    position.getPixelsFromPage(page),
+    position.minScrollExtent,
+    position.maxScrollExtent,
+  );
 
   Simulation? _simulation(
     covariant PhotolineScrollPosition position,
@@ -56,7 +52,7 @@ class PhotolineScrollPhysics extends ScrollPhysics {
   ) {
     if (velocity.abs() < tolerance.velocity) {
       final double page = position.getPageFromPixels(position.pixels);
-      final double target = position.getPixelsFromPage(page.roundToDouble());
+      final double target = _getPixels(position, page.roundToDouble());
 
       if (position.pixels == target) return null;
 
@@ -83,7 +79,8 @@ class PhotolineScrollPhysics extends ScrollPhysics {
     return ScrollSpringSimulation(
       spring,
       position.pixels,
-      position.getPixelsFromPage(
+      _getPixels(
+        position,
         velocity > 0 ? page.ceilToDouble() : page.floorToDouble(),
       ),
       velocity,

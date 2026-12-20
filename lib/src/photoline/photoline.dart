@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
 import 'package:photoline/src/backside/backside.dart';
@@ -11,6 +12,7 @@ import 'package:photoline/src/paginaror/paginator.dart';
 import 'package:photoline/src/photoline/sliver/sliver_multi_box_adaptor_widget.dart';
 import 'package:photoline/src/scroll/photoline/position.dart';
 import 'package:photoline/src/scroll/physics.dart';
+import 'package:photoline/src/utils/frames.dart';
 import 'package:photoline/src/utils/position.dart';
 import 'package:photoline/src/viewport/viewport.dart';
 
@@ -726,12 +728,14 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
           }
         });
 
+  final _aspectFrames = PhotolineFrames();
+
   late final AnimationController animationAspectRatio =
       AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 50 * 1000),
       )..addListener(() {
-        final dx = animationAspectRatio.velocity.abs() * 1.8;
+        final dx = _aspectFrames.next(animationAspectRatio) * .036;
         switch (controller.action.value) {
           case PhotolineAction.open || PhotolineAction.opening:
             _aspectRatio = dx;
@@ -750,16 +754,56 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
     duration: const Duration(milliseconds: 1000),
   );
 
+  void _onExpand() => widget.rebuilder();
+
+  /// Tiles look at the state of the [controller] while they build.
+  void _onControllerState() {
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => rebuild());
+    } else {
+      rebuild();
+    }
+  }
+
+  List<ChangeNotifier> _states(PhotolineController c) => [c.action, c.pageTargetOpen, c.pageActiveOpen, c.pageActiveOpenComplete];
+
+  void _attach(PhotolineController c) {
+    c
+      ..photoline = this
+      ..dragController = holder?.dragController
+      ..fullScreenExpander.addListener(_onExpand);
+    for (final state in _states(c)) {
+      state.addListener(_onControllerState);
+    }
+  }
+
+  void _detach(PhotolineController c) {
+    c.fullScreenExpander.removeListener(_onExpand);
+    for (final state in _states(c)) {
+      state.removeListener(_onControllerState);
+    }
+    if (c.photoline == this) c.photoline = null;
+
+    // The tree is locked now, and the listeners may want to rebuild.
+    final pageClose = _pageTargetClose;
+    SchedulerBinding.instance.addPostFrameCallback((_) => c.settle(pageClose));
+  }
+
+  @override
+  void didUpdateWidget(Photoline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == controller) return;
+    animationPosition.stop();
+    positionWidth.clear();
+    _detach(oldWidget.controller);
+    _attach(controller);
+  }
+
   @override
   void initState() {
-    controller.photoline = this;
-
-    controller.fullScreenExpander.addListener(widget.rebuilder);
-
     holder = context.findAncestorStateOfType<PhotolineHolderState>();
-
     holder?.photolines.add(this);
-    controller.dragController = holder?.dragController;
+    _attach(controller);
 
     holder?.animationDrag.addListener(rebuild);
 
@@ -772,7 +816,7 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
 
   @override
   void dispose() {
-    controller.fullScreenExpander.removeListener(widget.rebuilder);
+    _detach(controller);
 
     /// anim
     animationRepaint.dispose();
@@ -806,6 +850,7 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
                     child: NotificationListener(
                       onNotification: _onNotification,
                       child: PhotolineScrollable(
+                        key: ObjectKey(controller),
                         axisDirection: AxisDirection.right,
                         controller: controller,
                         physics: _physics,
@@ -829,7 +874,7 @@ class PhotolineState extends State<Photoline> with StateRebuildMixin, TickerProv
           ),
           if (controller.getPagerItem != null && controller.getPagerSize != null)
             RepaintBoundary(
-              child: PhotolinePager(photoline: this),
+              child: PhotolinePager(key: ObjectKey(controller), photoline: this),
             ),
         ],
       );

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
 import 'package:photoline/src/scroll/photoline/position.dart';
 import 'package:photoline/src/utils/drag.dart';
+import 'package:photoline/src/utils/frames.dart';
 import 'package:photoline/src/utils/mod.dart';
 import 'package:photoline/src/utils/size.dart';
 
@@ -48,6 +49,7 @@ abstract class PhotolineController extends ScrollController {
     });
   }
 
+  /// The page to stand on when the album comes back to the screen.
   int recreatePage = 0;
 
   PhotolineHolderDragController? dragController;
@@ -95,8 +97,38 @@ abstract class PhotolineController extends ScrollController {
 
   final aspectRatio = ValueNotifier<double>(0);
 
+  bool _disposed = false;
+
+  /// Finishes a change of state whose animation has gone with the [photoline],
+  /// otherwise the album would stay in the middle of it forever.
+  void settle(int pageClose) {
+    if (_disposed) return;
+    final target = pageTargetOpen.value;
+    switch (action.value) {
+      case PhotolineAction.opening:
+        recreatePage = target;
+        action.value = PhotolineAction.open;
+        fullScreenExpander.value = 1;
+        pageActiveOpen.value = target;
+        pageActiveOpenComplete.value = target;
+        pageActivePaginator.value = target;
+      case PhotolineAction.closing:
+      case PhotolineAction.upload:
+        recreatePage = action.value == PhotolineAction.closing ? math.max(0, pageClose) : 0;
+        action.value = PhotolineAction.close;
+        fullScreenExpander.value = 0;
+        pageTargetOpen.value = -1;
+      case PhotolineAction.open:
+      case PhotolineAction.close:
+      case PhotolineAction.drag:
+        return;
+    }
+    if (hasClients && position.haveDimensions) position.jumpToPage(recreatePage);
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     fullScreenExpander.dispose();
     action.dispose();
     pageActivePaginator.dispose();
@@ -121,9 +153,12 @@ abstract class PhotolineController extends ScrollController {
 
   final List<PhotolineMod?> mod = [];
 
+  final _frames = PhotolineFrames();
+
   void onAnimationAdd() {
-    if (photoline == null || mod.isEmpty) return;
-    final double dx = photoline!.animationAdd.velocity * .7;
+    if (photoline == null) return;
+    final double dx = _frames.next(photoline!.animationAdd) * .035;
+    if (mod.isEmpty) return;
 
     for (var i = 0; i < mod.length; i++) {
       if (mod[i] == null) continue;
@@ -181,11 +216,15 @@ abstract class PhotolineController extends ScrollController {
   }
 
   void addItemUpload(int index, Object data) {
-    photoline?.toUpload(index, data);
+    if (photoline == null) {
+      onAdd?.call(index, data);
+      return;
+    }
+    photoline!.toUpload(index, data);
   }
 
   bool get canStartAdd {
-    if (photoline == null) return false;
+    if (photoline == null || !hasClients || !position.hasPixels) return false;
     if (!nearZero(position.pixels, precisionErrorTolerance)) return false;
     return true;
   }
@@ -430,11 +469,13 @@ abstract class PhotolineController extends ScrollController {
   }
 
   void onDragEndEnd({bool setHolderInactive = true}) {
+    if (_disposed) return;
     action.value = PhotolineAction.close;
     for (var i = 0; i < positionDrag.length; i++) {
       final pi = positionDrag[i];
       if (pi.page == 0) {
-        position.jumpToPage(i);
+        recreatePage = i;
+        if (hasClients) position.jumpToPage(i);
         break;
       }
     }
