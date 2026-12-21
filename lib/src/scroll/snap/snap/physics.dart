@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photoline/library.dart';
-import 'package:photoline/src/scroll/snap/snap/position.dart';
 
 class ScrollSnapPhysics extends ScrollPhysics {
   const ScrollSnapPhysics({super.parent, required this.controller});

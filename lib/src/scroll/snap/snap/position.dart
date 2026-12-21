@@ -171,6 +171,61 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     correctPixels(pixels + shift);
   }
 
+  // === Held
+  //
+  // The content changes by itself: a server answer hides some parts and shows
+  // others, and they fold and unfold at once. Of the parts that stay, the top
+  // one fully on the screen is held where it is: whatever changes above it is
+  // paid back in [pixels], as far as the content goes. It is held by its place
+  // in the content, so scrolling does not fight it.
+
+  RenderBox? _held;
+  RenderBox? _heldViewport;
+
+  /// Where [_held] starts in the content, the last layout.
+  double _heldAt = 0;
+
+  /// Where on the screen the best offer of this frame is.
+  double? _offerTop;
+
+  /// A part that stays visible while the content changes. Every part offers
+  /// itself in the same frame; the top one fully on the screen wins.
+  void holdInPlace(RenderBox box) {
+    final RenderObject? viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport is! RenderBox || !box.attached || !box.hasSize || !hasPixels) return;
+    final top = _screenTop(box, viewport);
+    final best = _offerTop;
+    if (top < -precisionErrorTolerance || (best != null && top >= best)) return;
+    if (best == null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => _offerTop = null, debugLabel: 'ScrollSnapPosition.holdInPlace');
+    }
+    _offerTop = top;
+    _held = box;
+    _heldViewport = viewport;
+    _heldAt = top + pixels;
+  }
+
+  double _screenTop(RenderBox box, RenderBox viewport) => MatrixUtils.transformPoint(box.getTransformTo(viewport), Offset.zero).dy;
+
+  /// Moves [pixels] after the held part, within [min] and [max]. True when
+  /// they moved and the layout must run again.
+  bool _holdInPlace(double min, double max) {
+    final box = _held;
+    final viewport = _heldViewport;
+    if (box == null || viewport == null || !hasPixels) return false;
+    if (!box.attached || !viewport.attached) {
+      _held = null;
+      return false;
+    }
+    // its place in the content does not depend on pixels
+    final at = _screenTop(box, viewport) + pixels;
+    final target = clampDouble(pixels + at - _heldAt, min, math.max(min, max));
+    _heldAt = at;
+    if ((target - pixels).abs() < precisionErrorTolerance) return false;
+    correctPixels(target);
+    return true;
+  }
+
   SliverLayoutDimensions get _snapDimensions => SliverLayoutDimensions(
     scrollOffset: 0,
     precedingScrollExtent: 0,
@@ -465,6 +520,15 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     }
 
     maxScrollExtent += controller.keyboardOverlap;
+
+    if (_holdInPlace(minScrollExtent, maxScrollExtent)) return false;
+
+    // The content shrank under a resting position: follow its end at once,
+    // frame by frame, instead of a spring pulling it back afterwards
+    if (controller.freeMaxExtend && pixels > maxScrollExtent && (activity is IdleScrollActivity || activity is HoldScrollActivity)) {
+      correctPixels(math.max(minScrollExtent, maxScrollExtent));
+      return false;
+    }
 
     if (controller.freeMaxExtend) {
       maxScrollExtent = math.max(pixels, maxScrollExtent);
@@ -995,6 +1059,8 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
       return;
     }
     assert(newActivity.delegate == this);
+    // the person or a program scrolls on purpose
+    if (newActivity is DragScrollActivity || newActivity is DrivenScrollActivity) _held = null;
     _anchorSync();
     _anchorShift = 0;
     if (hasPixels) _anchorTo(pixels);
