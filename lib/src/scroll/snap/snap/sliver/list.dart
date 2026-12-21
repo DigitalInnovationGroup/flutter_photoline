@@ -20,7 +20,10 @@ class SliverSnapList extends SliverVariedExtentList {
          // extents animate behind the same builder.
          itemExtentBuilder: (index, dimensions) {
            final snapBuilder = controller.snapBuilder;
-           return snapBuilder == null ? 100 : snapBuilder(index, dimensions);
+           if (snapBuilder == null) return 100;
+           // An endless cache asks for the row after the last one too, and
+           // the framework takes no null there
+           return snapBuilder(index, dimensions) ?? 0;
          },
        );
 }
