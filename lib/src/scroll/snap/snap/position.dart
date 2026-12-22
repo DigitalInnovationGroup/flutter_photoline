@@ -192,7 +192,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
   /// itself in the same frame; the top one fully on the screen wins.
   void holdInPlace(RenderBox box) {
     final RenderObject? viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport is! RenderBox || !box.attached || !box.hasSize || !hasPixels) return;
+    if (viewport is! RenderBox || !hasPixels || !_placed(box, viewport)) return;
     final top = _screenTop(box, viewport);
     final best = _offerTop;
     if (top < -precisionErrorTolerance || (best != null && top >= best)) return;
@@ -205,6 +205,19 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     _heldAt = top + pixels;
   }
 
+  /// Laid out all the way up to [viewport]. A part offers itself while its
+  /// list rebuilds: one that just moved to another slot has no place there
+  /// yet and cannot be measured until the next layout.
+  static bool _placed(RenderBox box, RenderObject viewport) {
+    if (!box.attached || !box.hasSize) return false;
+    for (RenderObject? node = box; node != null && node != viewport; node = node.parent) {
+      final data = node.parentData;
+      if (data is SliverMultiBoxAdaptorParentData && data.layoutOffset == null) return false;
+      if (node is RenderBox && !node.hasSize) return false;
+    }
+    return true;
+  }
+
   double _screenTop(RenderBox box, RenderBox viewport) => MatrixUtils.transformPoint(box.getTransformTo(viewport), Offset.zero).dy;
 
   /// Moves [pixels] after the held part, within [min] and [max]. True when
@@ -213,7 +226,7 @@ class ScrollSnapPosition extends ViewportOffset with ScrollMetrics implements Sc
     final box = _held;
     final viewport = _heldViewport;
     if (box == null || viewport == null || !hasPixels) return false;
-    if (!box.attached || !viewport.attached) {
+    if (!viewport.attached || !_placed(box, viewport)) {
       _held = null;
       return false;
     }

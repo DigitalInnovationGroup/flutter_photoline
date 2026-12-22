@@ -56,6 +56,7 @@ class _FoldState extends State<_Fold> with SingleTickerProviderStateMixin {
 void main() {
   late ScrollSnapController controller;
   late List<bool> visible;
+  late List<int> ids;
 
   Future<void> show(WidgetTester tester) => tester.pumpWidget(
     MaterialApp(
@@ -68,7 +69,7 @@ void main() {
             controller: controller,
             slivers: [
               SliverList(
-                delegate: SliverChildListDelegate([for (var i = 0; i < visible.length; i++) _Fold(key: ValueKey(i), index: i, visible: visible[i])]),
+                delegate: SliverChildListDelegate([for (final i in ids) _Fold(key: ValueKey(i), index: i, visible: visible[i])]),
               ),
             ],
           ),
@@ -92,6 +93,7 @@ void main() {
   setUp(() {
     controller = ScrollSnapController(freeMaxExtend: true);
     visible = List.filled(30, true);
+    ids = List.generate(30, (i) => i);
   });
 
   testWidgets('parts above fold away: the top one on the screen stays put', (tester) async {
@@ -178,5 +180,25 @@ void main() {
     await fold(tester, () {});
     expect(top(tester, 12), moreOrLessEquals(0, epsilon: .5));
     expect(await wheel(), moreOrLessEquals(free, epsilon: .5));
+  });
+
+  testWidgets('parts come and go while the rest stays: nothing not laid out yet is measured', (tester) async {
+    await show(tester);
+    controller.jumpTo(4 * _row);
+    await tester.pump();
+
+    // like the account menu after a sign out: rows leave, the others move up
+    for (final change in <void Function()>[
+      () => ids.removeRange(0, 3),
+      () => ids.insertAll(0, [0, 1, 2]),
+      () => ids = ids.reversed.toList(),
+      () => ids = [for (var i = 0; i < 30; i += 2) i],
+    ]) {
+      change();
+      await show(tester);
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
   });
 }
